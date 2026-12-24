@@ -1,0 +1,239 @@
+import { Button, Palette, Spinner } from "std-widgets.slint";
+
+export enum Appearance { system, light, dark }
+
+/// Sizes and colors shared by every page. Sizes are multiples of 4.
+export global Theme {
+    in-out property <Appearance> appearance;
+    public function apply(appearance: Appearance) {
+        root.appearance = appearance;
+        Palette.color-scheme = appearance == Appearance.dark ? ColorScheme.dark
+            : appearance == Appearance.light ? ColorScheme.light
+            : ColorScheme.unknown;
+    }
+    // The scheme can be unknown, so look at the text color that is in use.
+    property <color> ink: Palette.foreground;
+    out property <bool> dark: root.ink.red > 127;
+    /// Between the edge of the window and everything in it.
+    out property <length> margin: 24px;
+    /// Between buttons, and between lines that belong together.
+    out property <length> gap: 8px;
+    out property <color> page: root.dark ? #1c1c1c : #fafafa;
+    out property <color> popup: root.dark ? #2c2c2c : #ffffff;
+    out property <color> glow: root.dark ? #17395a : #d5e8fb;
+    out property <color> muted: Palette.foreground.with-alpha(0.65);
+    out property <color> line: Palette.foreground.with-alpha(0.10);
+    // The input background while typing, and the darker line under an input, as in the standard ones.
+    out property <color> input-active: root.dark ? #1e1e1eb3 : #ffffff;
+    out property <color> edge: Palette.foreground.with-alpha(root.dark ? 0.54 : 0.45);
+    out property <color> panel: Palette.foreground.with-alpha(0.035);
+    out property <color> hover: Palette.foreground.with-alpha(0.07);
+    out property <color> danger: root.dark ? #ff99a4 : #c42b1c;
+    out property <color> caution: root.dark ? #fce100 : #b86e00;
+}
+
+/// Dimmed helper text.
+export component Hint inherits Text {
+    color: Theme.muted;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+/// Handles the mouse, the keyboard and screen readers for a flat button.
+component Flat inherits Rectangle {
+    in property <string> label;
+    out property <bool> has-hover: touch.has-hover;
+    callback clicked;
+    forward-focus: scope;
+    border-radius: 4px;
+    background: touch.has-hover ? Theme.hover : transparent;
+    border-width: scope.has-focus ? 2px : 0px;
+    border-color: Palette.foreground;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    scope := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    @children
+}
+
+/// A text button without a frame.
+export component Link inherits Flat {
+    in property <string> text;
+    label: root.text;
+    min-height: 24px;
+    horizontal-stretch: 0;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        Text { text: root.text; color: Palette.accent-background; vertical-alignment: center; }
+    }
+}
+
+/// An icon button without a frame.
+export component IconButton inherits Flat {
+    in property <image> icon;
+    width: 32px;
+    height: 32px;
+    Image {
+        source: root.icon;
+        colorize: root.has-hover ? Palette.foreground : Theme.muted;
+        width: 20px;
+        height: 20px;
+    }
+}
+
+/// A group of settings.
+export component Section inherits Rectangle {
+    in property <string> title;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.panel;
+    vertical-stretch: 0;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        if root.title != "": Text { text: root.title; font-weight: 600; }
+        @children
+    }
+}
+
+/// A name and its value on one line.
+export component Row inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 12px;
+    Text { text: root.label; width: 88px; color: Theme.muted; }
+    Text { text: root.value; overflow: elide; horizontal-stretch: 1; }
+}
+
+/// The centered icon, title and explanation at the top of a page.
+export component Heading inherits VerticalLayout {
+    in property <string> title;
+    in property <string> text;
+    in property <image> icon;
+    in property <color> text-color: Theme.muted;
+    in property <color> tint: Palette.accent-background;
+    in property <bool> busy;
+    spacing: 12px;
+    HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: 48px;
+            height: 48px;
+            border-radius: 24px;
+            background: root.busy ? transparent : root.tint.with-alpha(0.12);
+            if root.busy: Spinner { indeterminate: true; width: 40px; height: 40px; }
+            if !root.busy: Image { source: root.icon; colorize: root.tint; width: 26px; height: 26px; }
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: root.title;
+            font-size: 18px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if root.text != "": Hint { text: root.text; color: root.text-color; font-size: 13px; horizontal-alignment: center; }
+    }
+}
+
+/// The bar at the bottom of every page. Its buttons share the width equally, and the main one is
+/// always on the right.
+export component Footer inherits Rectangle {
+    height: 64px;
+    vertical-stretch: 0;
+    background: Theme.panel;
+    Rectangle { y: 0; height: 1px; background: Theme.line; }
+    HorizontalLayout {
+        padding: 16px;
+        padding-left: Theme.margin;
+        padding-right: Theme.margin;
+        spacing: Theme.gap;
+        alignment: center;
+        @children
+    }
+}
+
+export component FooterButton inherits Button {
+    // Half of the width between the margins.
+    width: 212px;
+}
+
+/// Tabs of equal width.
+export component TabBar inherits Rectangle {
+    in property <[string]> titles;
+    in-out property <int> current;
+    property <length> tab-width: root.width / max(root.titles.length, 1);
+    height: 36px;
+    vertical-stretch: 0;
+    forward-focus: scope;
+    accessible-role: tab-list;
+    accessible-label: "Options";
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow && root.current > 0) {
+                root.current -= 1;
+                return accept;
+            }
+            if (event.text == Key.RightArrow && root.current < root.titles.length - 1) {
+                root.current += 1;
+                return accept;
+            }
+            reject
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+    for title[index] in root.titles: Rectangle {
+        x: index * root.tab-width;
+        width: root.tab-width;
+        accessible-role: tab;
+        accessible-label: title;
+        accessible-item-index: index;
+        accessible-item-selectable: true;
+        accessible-item-selected: index == root.current;
+        accessible-action-default => { root.current = index; }
+        Rectangle {
+            x: 2px;
+            y: 2px;
+            width: parent.width - 4px;
+            height: parent.height - 6px;
+            border-radius: 4px;
+            background: touch.has-hover ? Theme.hover : transparent;
+            border-width: scope.has-focus && index == root.current ? 2px : 0px;
+            border-color: Palette.foreground;
+        }
+        Text {
+            text: title;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+            font-weight: index == root.current ? 600 : 400;
+            color: index == root.current ? Palette.foreground : Theme.muted;
+        }
+        touch := TouchArea { clicked => { root.current = index; } }
+    }
+    Rectangle {
+        x: root.current * root.tab-width + (root.tab-width - self.width) / 2;
+        y: parent.height - self.height;
+        width: 32px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Palette.accent-background;
+        animate x { duration: 150ms; easing: ease-out; }
+    }
+}

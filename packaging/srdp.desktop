@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=sRDP
+GenericName=Remote Desktop Connection
+Comment=Connect to another computer with Remote Desktop
+Exec=srdp %f
+Icon=srdp
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=rdp;remote;desktop;windows;mstsc;
+MimeType=application/x-rdp;
+StartupWMClass=srdp

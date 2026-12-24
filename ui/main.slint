@@ -1,0 +1,769 @@
+import { AboutSlint, Button, CheckBox, ComboBox, LineEdit, Palette, ScrollView, Slider } from "std-widgets.slint";
+import { Appearance, Footer, FooterButton, Heading, Hint, IconButton, Link, Row, Section, TabBar, Theme } from "theme.slint";
+export { Appearance, Theme }
+export { SessionWindow, Tile } from "session.slint";
+
+export enum Page { connect, credentials, connecting, certificate, message, about }
+
+export struct RecentItem { computer: string, user: string }
+
+export struct Options {
+    computer: string,
+    user: string,
+    save-credentials: bool,
+    size: int,
+    colors: int,
+    fit: bool,
+    bar: bool,
+    audio: int,
+    microphone: bool,
+    keys: int,
+    clipboard: bool,
+    home: bool,
+    wallpaper: bool,
+    smoothing: bool,
+    composition: bool,
+    dragging: bool,
+    animations: bool,
+    themes: bool,
+    reconnect: bool,
+    authentication: int,
+    gateway-use: int,
+    gateway: string,
+    admin: bool,
+}
+
+/// The computer name box. The arrow at its end, or the Down key, opens the recent computers.
+component ComputerBox inherits Rectangle {
+    in-out property <string> text <=> edit.text;
+    in property <[RecentItem]> recent;
+    /// Where the window ends, below this box.
+    in property <length> window-height;
+    property <length> arrow-width: root.recent.length > 0 ? 36px : 0px;
+    property <length> row-height: 30px;
+    property <int> rows: min(root.recent.length, 8,
+        max(1, floor((root.window-height - root.absolute-position.y - root.height - 16px) / root.row-height)));
+    /// The row chosen with the keyboard.
+    property <int> current: -1;
+    property <length> scroll-y;
+    callback accepted;
+    callback edited;
+    callback picked(RecentItem);
+    callback forget(string);
+    forward-focus: edit;
+    height: 36px;
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+
+    public function select-all() { edit.select-all(); }
+
+    function open(row: int) {
+        root.current = row;
+        root.scroll-y = 0px;
+        list.show();
+    }
+    function pick(row: int) {
+        root.picked(root.recent[row]);
+        list.close();
+        edit.focus();
+        edit.select-all();
+    }
+    function move(row: int) {
+        root.current = clamp(row, 0, root.recent.length - 1);
+        if (root.current * root.row-height < -root.scroll-y) {
+            root.scroll-y = -root.current * root.row-height;
+        } else if ((root.current + 1 - root.rows) * root.row-height > -root.scroll-y) {
+            root.scroll-y = -(root.current + 1 - root.rows) * root.row-height;
+        }
+    }
+
+    // The edges of the standard input are cut off, to draw them around the input and the arrow.
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px - root.arrow-width;
+        height: parent.height - 2px;
+        clip: true;
+        edit := LineEdit {
+            x: -1px;
+            y: -3px;
+            width: parent.width + (root.arrow-width > 0px ? 4px : 2px);
+            height: parent.height + 6px;
+            placeholder-text: "Computer name or IP address";
+            accessible-label: "Computer";
+            accepted => { root.accepted(); }
+            edited => { root.edited(); }
+            key-pressed(event) => {
+                if (event.text == Key.DownArrow && root.recent.length > 0) {
+                    root.open(0);
+                    return accept;
+                }
+                reject
+            }
+        }
+    }
+    if root.recent.length > 0: Rectangle {
+        x: parent.width - self.width - 1px;
+        y: 1px;
+        width: root.arrow-width;
+        height: parent.height - 2px;
+        background: edit.has-focus ? Theme.input-active : Palette.control-background;
+        accessible-role: button;
+        accessible-label: "Recent computers";
+        accessible-action-default => { root.open(-1); }
+        Rectangle {
+            width: 28px;
+            height: 26px;
+            border-radius: 4px;
+            background: arrow.has-hover ? Theme.hover : transparent;
+        }
+        Image {
+            source: @image-url("icons/chevron-down.svg");
+            colorize: Theme.muted;
+            width: 16px;
+            height: 16px;
+        }
+        arrow := TouchArea { clicked => { root.open(-1); } }
+    }
+    Rectangle { border-radius: 4px; border-width: 1px; border-color: Theme.line; }
+    Rectangle {
+        x: 4px;
+        y: parent.height - self.height;
+        width: parent.width - 8px;
+        height: edit.has-focus ? 2px : 1px;
+        border-radius: 1px;
+        background: edit.has-focus ? Palette.accent-background : Theme.edge;
+    }
+
+    list := PopupWindow {
+        x: 0px;
+        y: root.height + 4px;
+        width: root.width;
+        height: root.rows * root.row-height + 8px;
+        close-policy: close-on-click-outside;
+        forward-focus: list-keys;
+        list-keys := FocusScope {
+            key-pressed(event) => {
+                if (event.text == Key.DownArrow) {
+                    root.move(root.current + 1);
+                } else if (event.text == Key.UpArrow) {
+                    root.move(root.current - 1);
+                } else if (event.text == Key.Return && root.current >= 0) {
+                    root.pick(root.current);
+                } else if (event.text == Key.Escape || event.text == Key.Return || event.text == Key.Tab) {
+                    list.close();
+                    edit.focus();
+                }
+                accept
+            }
+            Rectangle {
+                background: Theme.popup;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Theme.line;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 6px;
+                drop-shadow-color: #00000040;
+            }
+            ScrollView {
+                x: 1px;
+                y: 4px;
+                width: parent.width - 2px;
+                height: parent.height - 8px;
+                content-y <=> root.scroll-y;
+                content-width: self.width;
+                content-height: root.recent.length * root.row-height;
+                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                for item[index] in root.recent: Rectangle {
+                    x: 0px;
+                    y: index * root.row-height;
+                    width: parent.width;
+                    height: root.row-height;
+                    accessible-role: list-item;
+                    accessible-label: item.computer;
+                    // The row and its button start and end where the text and the arrow of the box do.
+                    Rectangle {
+                        x: 3px;
+                        width: parent.width - 6px;
+                        height: parent.height - 2px;
+                        border-radius: 4px;
+                        background: row.has-hover || remove.has-hover || index == root.current ? Theme.hover : transparent;
+                    }
+                    row := TouchArea { clicked => { root.pick(index); } }
+                    HorizontalLayout {
+                        padding-left: 11px;
+                        padding-right: 3px;
+                        spacing: 8px;
+                        Text {
+                            text: item.computer;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        Hint {
+                            text: item.user;
+                            vertical-alignment: center;
+                            wrap: no-wrap;
+                        }
+                        Rectangle {
+                            width: 28px;
+                            accessible-role: button;
+                            accessible-label: "Remove " + item.computer;
+                            accessible-action-default => { root.forget(item.computer); }
+                            Image {
+                                source: @image-url("icons/close.svg");
+                                colorize: remove.has-hover ? Palette.foreground : Theme.muted;
+                                width: 12px;
+                                height: 12px;
+                                visible: row.has-hover || remove.has-hover || index == root.current;
+                            }
+                            remove := TouchArea {
+                                clicked => {
+                                    if (root.recent.length == 1) {
+                                        list.close();
+                                        edit.focus();
+                                    }
+                                    root.forget(item.computer);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The top of the connect window. It gets smaller to make room for the options.
+component Banner inherits Rectangle {
+    in property <bool> compact;
+    callback about;
+    callback appearance-picked(Appearance);
+    height: root.compact ? 72px : 156px;
+    vertical-stretch: 0;
+    background: @linear-gradient(180deg, Theme.glow 0%, Theme.page 100%);
+
+    if !root.compact: VerticalLayout {
+        // The free height is shared equally above, between and below the title and the input.
+        padding-top: 27px;
+        alignment: center;
+        spacing: 12px;
+        HorizontalLayout {
+            alignment: center;
+            Image { source: @image-url("icons/app.svg"); width: 56px; height: 56px; }
+        }
+        Text { text: "Remote Desktop Connection"; font-size: 20px; font-weight: 600; horizontal-alignment: center; }
+    }
+    if root.compact: HorizontalLayout {
+        alignment: center;
+        spacing: 12px;
+        Image { source: @image-url("icons/app.svg"); width: 32px; image-fit: contain; }
+        Text { text: "Remote Desktop Connection"; font-size: 18px; font-weight: 600; vertical-alignment: center; }
+    }
+    menu := ContextMenuArea {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        Menu {
+            MenuItem {
+                title: "Follow system";
+                checkable: true;
+                checked: Theme.appearance == Appearance.system;
+                activated => { root.appearance-picked(Appearance.system); }
+            }
+            MenuItem {
+                title: "Light";
+                checkable: true;
+                checked: Theme.appearance == Appearance.light;
+                activated => { root.appearance-picked(Appearance.light); }
+            }
+            MenuItem {
+                title: "Dark";
+                checkable: true;
+                checked: Theme.appearance == Appearance.dark;
+                activated => { root.appearance-picked(Appearance.dark); }
+            }
+        }
+    }
+    theme := IconButton {
+        x: 12px;
+        y: 12px;
+        icon: @image-url("icons/theme.svg");
+        label: "Theme";
+        clicked => { menu.show({ x: theme.x, y: theme.y + theme.height + 4px }); }
+    }
+    IconButton {
+        x: parent.width - self.width - 12px;
+        y: 12px;
+        icon: @image-url("icons/info.svg");
+        label: "About sRDP";
+        clicked => { root.about(); }
+    }
+}
+
+/// The settings of one tab.
+component TabPage inherits VerticalLayout {
+    spacing: 12px;
+    alignment: start;
+}
+
+component ConnectPage inherits VerticalLayout {
+    in-out property <Options> options;
+    in-out property <bool> expanded;
+    in property <[RecentItem]> recent;
+    in property <[string]> sizes;
+    in property <string> error;
+    in property <bool> audio-available;
+    in property <bool> home-available;
+    in property <bool> credentials-saved;
+    property <int> tab;
+    callback connect;
+    callback picked(RecentItem);
+    callback forget(string);
+    callback forget-credentials;
+    callback computer-edited;
+    callback user-edited;
+    callback open;
+    callback save;
+    callback save-as;
+    callback about;
+    callback appearance-picked(Appearance);
+    public function focus-computer() {
+        computer.focus();
+        computer.select-all();
+    }
+
+    Banner {
+        compact: root.expanded;
+        about => { root.about(); }
+        appearance-picked(appearance) => { root.appearance-picked(appearance); }
+    }
+
+    VerticalLayout {
+        padding: Theme.margin;
+        padding-top: root.expanded ? 4px : 28px;
+        padding-bottom: 16px;
+        spacing: 12px;
+        alignment: root.expanded ? stretch : start;
+        vertical-stretch: 1;
+
+        computer := ComputerBox {
+            vertical-stretch: 0;
+            text <=> root.options.computer;
+            recent: root.recent;
+            window-height: root.height;
+            accepted => { root.connect(); }
+            edited => { root.computer-edited(); }
+            picked(item) => { root.picked(item); }
+            forget(name) => { root.forget(name); }
+        }
+        if !root.expanded || root.error != "": Hint {
+            horizontal-alignment: center;
+            text: root.error != "" ? root.error
+                : (root.options.user == "" ? "" : "Signing in as " + root.options.user + ". ")
+                    + (root.credentials-saved && root.options.save-credentials ? "Your saved password will be used."
+                    : root.options.user == "" ? "You will be asked for your credentials when you connect."
+                    : "You will be asked for your password.");
+            color: root.error != "" ? Theme.danger : Theme.muted;
+        }
+
+        if root.expanded: VerticalLayout {
+            spacing: 16px;
+            vertical-stretch: 1;
+            TabBar {
+                titles: ["General", "Display", "Resources", "Experience", "Advanced"];
+                current <=> root.tab;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                if root.tab == 0: TabPage {
+                    Section {
+                        title: "Sign in";
+                        LineEdit {
+                            text <=> root.options.user;
+                            placeholder-text: "User name, such as DOMAIN\\user or user@example.com";
+                            accessible-label: "User name";
+                            accepted => { root.connect(); }
+                            edited => { root.user-edited(); }
+                        }
+                        CheckBox { text: "Allow me to save credentials"; checked <=> root.options.save-credentials; }
+                        if root.credentials-saved: HorizontalLayout {
+                            Hint { text: "A password is saved for this computer."; vertical-alignment: center; horizontal-stretch: 1; }
+                            Link { text: "Delete"; clicked => { root.forget-credentials(); } }
+                        }
+                    }
+                    Section {
+                        title: "Connection file";
+                        Hint { text: "Save these settings to an RDP file, or open a saved connection."; }
+                        HorizontalLayout {
+                            spacing: Theme.gap;
+                            Button { text: "Open\u{2026}"; horizontal-stretch: 1; preferred-width: 100px; clicked => { root.open(); } }
+                            Button { text: "Save"; horizontal-stretch: 1; preferred-width: 100px; clicked => { root.save(); } }
+                            Button { text: "Save As\u{2026}"; horizontal-stretch: 1; preferred-width: 100px; clicked => { root.save-as(); } }
+                        }
+                    }
+                }
+                if root.tab == 1: TabPage {
+                    Section {
+                        title: "Desktop size";
+                        Text {
+                            text: root.sizes[root.options.size];
+                            horizontal-alignment: center;
+                            font-size: 15px;
+                            font-weight: 600;
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Hint { text: "Small"; width: 40px; horizontal-alignment: right; vertical-alignment: center; }
+                            Slider {
+                                minimum: 0;
+                                maximum: root.sizes.length - 1;
+                                step: 1;
+                                value: root.options.size;
+                                accessible-label: "Desktop size";
+                                changed(value) => { root.options.size = round(value); }
+                            }
+                            Hint { text: "Full"; width: 40px; vertical-alignment: center; }
+                        }
+                        CheckBox { text: "Fit the remote desktop to the window when it is resized"; checked <=> root.options.fit; }
+                        CheckBox { text: "Show the connection bar in full screen"; checked <=> root.options.bar; }
+                    }
+                    Section {
+                        title: "Colors";
+                        ComboBox {
+                            model: ["High Color (16 bit)", "Highest Quality (32 bit)"];
+                            current-index <=> root.options.colors;
+                        }
+                    }
+                }
+                if root.tab == 2: TabPage {
+                    if root.audio-available: Section {
+                        title: "Remote audio";
+                        ComboBox {
+                            model: ["Play on this computer", "Play on the remote computer", "Do not play"];
+                            current-index <=> root.options.audio;
+                        }
+                        CheckBox { text: "Record from this computer's microphone"; checked <=> root.options.microphone; }
+                    }
+                    Section {
+                        title: "System shortcuts, such as Alt+Tab";
+                        ComboBox {
+                            model: ["Use on this computer", "Send to the remote computer", "Send only in full screen"];
+                            current-index <=> root.options.keys;
+                        }
+                    }
+                    Section {
+                        title: "Shared with the remote computer";
+                        HorizontalLayout {
+                            CheckBox { text: "Clipboard"; horizontal-stretch: 1; preferred-width: 150px; checked <=> root.options.clipboard; }
+                            if root.home-available: CheckBox { text: "Home folder, as a drive"; horizontal-stretch: 1; preferred-width: 150px; checked <=> root.options.home; }
+                        }
+                    }
+                }
+                if root.tab == 3: TabPage {
+                    Section {
+                        title: "Performance";
+                        Hint { text: "Turn features off to make a slow connection feel faster."; }
+                        HorizontalLayout {
+                            VerticalLayout {
+                                spacing: 12px;
+                                horizontal-stretch: 1;
+                                preferred-width: 150px;
+                                CheckBox { text: "Desktop background"; checked <=> root.options.wallpaper; }
+                                CheckBox { text: "Desktop composition"; checked <=> root.options.composition; }
+                                CheckBox { text: "Visual styles"; checked <=> root.options.themes; }
+                            }
+                            VerticalLayout {
+                                spacing: 12px;
+                                horizontal-stretch: 1;
+                                preferred-width: 150px;
+                                CheckBox { text: "Font smoothing"; checked <=> root.options.smoothing; }
+                                CheckBox { text: "Contents while dragging"; checked <=> root.options.dragging; }
+                                CheckBox { text: "Animations"; checked <=> root.options.animations; }
+                            }
+                        }
+                    }
+                    Section {
+                        title: "Connection";
+                        CheckBox { text: "Reconnect if the connection is dropped"; checked <=> root.options.reconnect; }
+                        CheckBox { text: "Connect to the administrative session"; checked <=> root.options.admin; }
+                    }
+                }
+                if root.tab == 4: TabPage {
+                    Section {
+                        title: "If the remote computer can't be verified";
+                        ComboBox {
+                            model: ["Connect without a warning", "Do not connect", "Warn me"];
+                            current-index <=> root.options.authentication;
+                        }
+                    }
+                    Section {
+                        title: "Remote Desktop Gateway";
+                        ComboBox {
+                            model: ["Do not use a gateway", "Always use a gateway", "Use a gateway if a direct connection fails"];
+                            current-index <=> root.options.gateway-use;
+                        }
+                        if root.options.gateway-use != 0: LineEdit {
+                            text <=> root.options.gateway;
+                            placeholder-text: "Gateway name, such as gateway.example.com";
+                            accessible-label: "Gateway name";
+                        }
+                        if root.options.gateway-use != 0: Hint { text: "Your credentials are also used for the gateway."; }
+                    }
+                }
+            }
+        }
+    }
+
+    Footer {
+        FooterButton {
+            text: root.expanded ? "Hide Options" : "Show Options";
+            icon: root.expanded ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
+            icon-size: 16px;
+            colorize-icon: true;
+            clicked => { root.expanded = !root.expanded; }
+        }
+        FooterButton { text: "Connect"; primary: true; clicked => { root.connect(); } }
+    }
+}
+
+/// The content of a page between its top and the footer.
+component Body inherits VerticalLayout {
+    padding: Theme.margin;
+    padding-bottom: 16px;
+    spacing: 16px;
+    alignment: center;
+    vertical-stretch: 1;
+}
+
+component Shortcut inherits HorizontalLayout {
+    in property <string> keys;
+    in property <string> action;
+    Text { text: root.action; horizontal-stretch: 1; }
+    Text { text: root.keys; color: Theme.muted; horizontal-alignment: right; }
+}
+
+export component MainWindow inherits Window {
+    /// Flipped when the window size changes, to have the whole window drawn again.
+    in-out property <bool> repaint;
+    in-out property <Page> page: Page.connect;
+    in-out property <Options> options;
+    in-out property <bool> expanded;
+    in property <[RecentItem]> recent;
+    in property <[string]> sizes: ["Full Screen"];
+    in property <string> error;
+    in property <bool> audio-available;
+    in property <bool> home-available;
+    in property <bool> credentials-saved;
+    in property <string> version;
+
+    in-out property <string> prompt-user;
+    in-out property <string> prompt-password;
+    in-out property <bool> prompt-remember;
+    in property <string> prompt-error;
+
+    in property <string> target;
+    in property <string> status;
+
+    in property <bool> certificate-changed;
+    in property <string> certificate-name;
+    in property <string> certificate-issuer;
+    in property <string> certificate-problem;
+    in property <string> certificate-fingerprint;
+    in-out property <bool> certificate-remember;
+
+    in property <string> message-title;
+    in property <string> message-text;
+    in property <string> message-detail;
+
+    callback connect;
+    callback picked(RecentItem);
+    callback forget(string);
+    callback forget-credentials;
+    callback computer-edited;
+    callback user-edited;
+    callback open;
+    callback save;
+    callback save-as;
+    callback credentials-entered;
+    callback cancel;
+    callback certificate-answered(bool);
+    callback appearance-picked(Appearance);
+
+    title: "sRDP";
+    icon: @image-url("icons/app.svg");
+    background: Theme.page;
+    default-font-size: 13px;
+    // Only the options and the pages with more to read change the size, and only the height.
+    width: 480px;
+    height: root.page == Page.connect && root.expanded ? 588px
+        : root.page == Page.certificate || root.page == Page.about ? 460px
+        : 360px;
+
+    public function focus-page() {
+        if (root.page == Page.connect) {
+            connect-page.focus-computer();
+        }
+    }
+
+    Rectangle { background: root.repaint ? #00000000 : #ffffff00; }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape && root.page != Page.connect) {
+                root.cancel();
+                return accept;
+            }
+            if (event.text == Key.Return && (root.page == Page.message || root.page == Page.about)) {
+                root.cancel();
+                return accept;
+            }
+            reject
+        }
+
+        connect-page := ConnectPage {
+            visible: root.page == Page.connect;
+            options <=> root.options;
+            expanded <=> root.expanded;
+            recent: root.recent;
+            sizes: root.sizes;
+            error: root.error;
+            audio-available: root.audio-available;
+            home-available: root.home-available;
+            credentials-saved: root.credentials-saved;
+            connect => { root.connect(); }
+            picked(item) => { root.picked(item); }
+            forget(name) => { root.forget(name); }
+            forget-credentials => { root.forget-credentials(); }
+            computer-edited => { root.computer-edited(); }
+            user-edited => { root.user-edited(); }
+            open => { root.open(); }
+            save => { root.save(); }
+            save-as => { root.save-as(); }
+            about => { root.page = Page.about; }
+            appearance-picked(appearance) => { root.appearance-picked(appearance); }
+        }
+
+        if root.page == Page.credentials: VerticalLayout {
+            init => {
+                if (root.prompt-user == "") { user.focus(); } else { password.focus(); }
+            }
+            Body {
+                Heading {
+                    title: "Enter your credentials";
+                    text: root.prompt-error != "" ? root.prompt-error : "To connect to " + root.target;
+                    text-color: root.prompt-error != "" ? Theme.danger : Theme.muted;
+                    icon: @image-url("icons/lock.svg");
+                }
+                VerticalLayout {
+                    spacing: Theme.gap;
+                    user := LineEdit {
+                        text <=> root.prompt-user;
+                        placeholder-text: "User name";
+                        accessible-label: "User name";
+                        accepted => { password.focus(); }
+                    }
+                    password := LineEdit {
+                        text <=> root.prompt-password;
+                        placeholder-text: "Password";
+                        accessible-label: "Password";
+                        input-type: InputType.password;
+                        accepted => { root.credentials-entered(); }
+                    }
+                }
+                if root.options.save-credentials: HorizontalLayout {
+                    alignment: start;
+                    CheckBox { text: "Remember me"; checked <=> root.prompt-remember; }
+                }
+            }
+            Footer {
+                FooterButton { text: "Cancel"; clicked => { root.cancel(); } }
+                FooterButton { text: "Sign In"; primary: true; clicked => { root.credentials-entered(); } }
+            }
+        }
+
+        if root.page == Page.connecting: VerticalLayout {
+            init => { keys.focus(); }
+            Body {
+                Heading { busy: true; title: "Connecting to " + root.target; text: root.status; }
+            }
+            Footer {
+                FooterButton { text: "Cancel"; clicked => { root.cancel(); } }
+            }
+        }
+
+        if root.page == Page.certificate: VerticalLayout {
+            init => { keys.focus(); }
+            Body {
+                Heading {
+                    title: root.certificate-changed ? "This computer's identity has changed" : "This computer can't be verified";
+                    text: root.certificate-changed
+                        ? "Its certificate is not the one you trusted before. This can happen after a reinstall, but someone could also be intercepting the connection."
+                        : "Windows computers often use a certificate they made themselves. Connect only if you trust " + root.target + ".";
+                    icon: @image-url("icons/warning.svg");
+                    tint: root.certificate-changed ? Theme.danger : Theme.caution;
+                }
+                Section {
+                    Row { label: "Name"; value: root.certificate-name; }
+                    Row { label: "Issued by"; value: root.certificate-issuer; }
+                    Row { label: "Problem"; value: root.certificate-problem; }
+                    Row { label: "SHA-256"; value: root.certificate-fingerprint; }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    CheckBox { text: "Don't ask me again for this computer"; checked <=> root.certificate-remember; }
+                }
+            }
+            if root.certificate-changed: Footer {
+                FooterButton { text: "Connect Anyway"; clicked => { root.certificate-answered(true); } }
+                FooterButton { text: "Don't Connect"; primary: true; clicked => { root.certificate-answered(false); } }
+            }
+            if !root.certificate-changed: Footer {
+                FooterButton { text: "Don't Connect"; clicked => { root.certificate-answered(false); } }
+                FooterButton { text: "Connect Anyway"; primary: true; clicked => { root.certificate-answered(true); } }
+            }
+        }
+
+        if root.page == Page.message: VerticalLayout {
+            init => { keys.focus(); }
+            Body {
+                Heading {
+                    title: root.message-title;
+                    text: root.message-text;
+                    icon: @image-url("icons/warning.svg");
+                    tint: Theme.danger;
+                }
+                if root.message-detail != "": Hint { text: root.message-detail; horizontal-alignment: center; }
+            }
+            Footer {
+                FooterButton { text: "OK"; primary: true; clicked => { root.cancel(); } }
+            }
+        }
+
+        if root.page == Page.about: VerticalLayout {
+            init => { keys.focus(); }
+            Body {
+                spacing: 12px;
+                VerticalLayout {
+                    spacing: 6px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Image { source: @image-url("icons/app.svg"); width: 56px; height: 56px; }
+                    }
+                    Text { text: "sRDP " + root.version; font-size: 18px; font-weight: 600; horizontal-alignment: center; }
+                    Hint { text: "Secure RDP. Free and open source, MIT license."; font-size: 13px; horizontal-alignment: center; }
+                }
+                Section {
+                    Shortcut { action: "Enter or leave full screen"; keys: "Ctrl+Alt+Break"; }
+                    Shortcut { action: "Show the connection bar"; keys: "Ctrl+Alt+Home"; }
+                    Shortcut { action: "Send Ctrl+Alt+Delete"; keys: "Ctrl+Alt+End"; }
+                }
+                AboutSlint { height: 88px; }
+            }
+            Footer {
+                FooterButton { text: "OK"; primary: true; clicked => { root.cancel(); } }
+            }
+        }
+    }
+}

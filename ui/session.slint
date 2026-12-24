@@ -1,0 +1,143 @@
+import { Footer, FooterButton, Heading, Theme } from "theme.slint";
+
+/// A piece of the remote desktop picture.
+export struct Tile {
+    source: image,
+    left: length,
+    top: length,
+    right: length,
+    bottom: length,
+}
+
+component BarButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <color> hover: #ffffff26;
+    callback clicked;
+    width: 36px;
+    background: touch.pressed ? root.hover.darker(0.2) : touch.has-hover ? root.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Image {
+        source: root.icon;
+        colorize: white;
+        width: 16px;
+        height: 16px;
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+/// The bar at the top of a full screen session.
+component ConnectionBar inherits Rectangle {
+    in property <string> computer;
+    in-out property <bool> pinned;
+    callback minimize;
+    callback restore;
+    callback close;
+    height: 32px;
+    width: min(max(420px, title.preferred-width + 240px), 640px);
+    background: #202428f5;
+    border-width: 1px;
+    border-color: #ffffff24;
+    border-bottom-left-radius: 8px;
+    border-bottom-right-radius: 8px;
+    clip: true;
+    HorizontalLayout {
+        BarButton {
+            icon: root.pinned ? @image-url("icons/pinned.svg") : @image-url("icons/pin.svg");
+            label: root.pinned ? "Unpin the connection bar" : "Pin the connection bar";
+            clicked => { root.pinned = !root.pinned; }
+        }
+        // As wide as the two extra buttons on the right, to keep the name in the middle.
+        Rectangle { width: 72px; }
+        title := Text {
+            text: root.computer;
+            color: white;
+            font-size: 13px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        BarButton { icon: @image-url("icons/minimize.svg"); label: "Minimize"; clicked => { root.minimize(); } }
+        BarButton { icon: @image-url("icons/restore.svg"); label: "Leave full screen"; clicked => { root.restore(); } }
+        BarButton { icon: @image-url("icons/close.svg"); label: "Disconnect"; hover: #c42b1c; clicked => { root.close(); } }
+    }
+}
+
+export component SessionWindow inherits Window {
+    /// Flipped when the window size changes, to have the whole window drawn again.
+    in-out property <bool> repaint;
+    in property <[Tile]> tiles;
+    in property <string> computer;
+    /// Draw without smoothing when the desktop matches the window.
+    in property <bool> exact;
+    in property <bool> bar-visible;
+    in-out property <bool> bar-pinned;
+    in property <string> notice;
+    out property <length> bar-left: bar.x;
+    out property <length> bar-width: bar.width;
+    out property <length> bar-height: bar.height;
+
+    callback minimize;
+    callback restore;
+    callback disconnect;
+
+    title: root.computer + " - sRDP";
+    icon: @image-url("icons/app.svg");
+    background: black;
+    default-font-size: 13px;
+    preferred-width: 1280px;
+    preferred-height: 720px;
+    min-width: 320px;
+    min-height: 240px;
+
+    Rectangle { background: root.repaint ? #00000000 : #ffffff00; }
+
+    for tile in root.tiles: Image {
+        x: tile.left;
+        y: tile.top;
+        width: tile.right - tile.left;
+        height: tile.bottom - tile.top;
+        source: tile.source;
+        image-fit: fill;
+        image-rendering: root.exact ? pixelated : smooth;
+    }
+
+    if root.notice != "": Rectangle {
+        background: #00000099;
+        Rectangle {
+            width: 400px;
+            height: 252px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.page;
+            clip: true;
+            VerticalLayout {
+                VerticalLayout {
+                    padding: Theme.margin;
+                    alignment: center;
+                    vertical-stretch: 1;
+                    Heading { busy: true; title: "Connection lost"; text: root.notice; }
+                }
+                Footer {
+                    FooterButton { text: "Disconnect"; clicked => { root.disconnect(); } }
+                }
+            }
+        }
+    }
+
+    bar := ConnectionBar {
+        x: (parent.width - self.width) / 2;
+        y: root.bar-visible ? 0px : -self.height;
+        animate y { duration: 160ms; easing: ease-out; }
+        computer: root.computer;
+        pinned <=> root.bar-pinned;
+        minimize => { root.minimize(); }
+        restore => { root.restore(); }
+        close => { root.disconnect(); }
+    }
+}

@@ -1,0 +1,100 @@
+[package]
+name = "srdp"
+version = "0.1.2"
+edition = "2024"
+rust-version = "1.94"
+description = "Secure RDP: a simple, fast Remote Desktop client"
+license = "MIT"
+readme = "README.md"
+keywords = ["rdp", "remote-desktop", "client"]
+categories = ["gui", "network-programming"]
+
+[package.metadata.generate-rpm]
+summary = "Simple, fast Remote Desktop client"
+assets = [
+    { source = "target/release/srdp", dest = "/usr/bin/srdp", mode = "755" },
+    { source = "packaging/srdp.desktop", dest = "/usr/share/applications/srdp.desktop", mode = "644" },
+    { source = "packaging/srdp-mime.xml", dest = "/usr/share/mime/packages/srdp.xml", mode = "644" },
+    { source = "packaging/srdp.svg", dest = "/usr/share/icons/hicolor/scalable/apps/srdp.svg", mode = "644" },
+    { source = "LICENSE", dest = "/usr/share/licenses/srdp/LICENSE", mode = "644" },
+    { source = "target/THIRD-PARTY-LICENSES", dest = "/usr/share/licenses/srdp/THIRD-PARTY-LICENSES", mode = "644" },
+    { source = "README.md", dest = "/usr/share/doc/srdp/README.md", mode = "644", doc = true },
+]
+
+# Loaded at run time, so the package tool can't find them in the binary.
+[package.metadata.generate-rpm.requires]
+libwayland-client = "*"
+libxkbcommon = "*"
+
+[package.metadata.generate-rpm.recommends]
+libX11 = "*"
+libXcursor = "*"
+libXi = "*"
+libxkbcommon-x11 = "*"
+
+[features]
+default = ["audio"]
+# Remote sound and microphone. Needs the ALSA development package on Linux.
+audio = ["ironrdp-client/sound"]
+
+[dependencies]
+anyhow = "1"
+gethostname = "1"
+ironrdp-client = { version = "0.3", default-features = false, features = ["rustls", "clipboard", "rdpdr", "gateway"] }
+ironrdp-connector = "0.14"
+ironrdp-input = "0.10"
+ironrdp-pdu = "0.12"
+ironrdp-propertyset = "0.1"
+ironrdp-rdpfile = "0.1"
+ironrdp-tls = { version = "0.3", default-features = false }
+keyring = "4"
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
+sha2 = "0.11"
+slint = { version = "1.19", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-software",
+    "accessibility",
+    "unstable-winit-030",
+    "raw-window-handle-06",
+] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+x509-cert = "0.3"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+ironrdp-rdpdr-native = "0.10"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+x11-dl = "2"
+
+[dev-dependencies]
+async-trait = "0.1"
+bytes = "1"
+ironrdp-cliprdr = "0.10"
+ironrdp-cliprdr-native = "0.10"
+ironrdp-displaycontrol = "0.12"
+ironrdp-server = { version = "0.15", default-features = false, features = ["rustls-aws-lc-rs"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
