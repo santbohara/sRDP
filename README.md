@@ -6,7 +6,10 @@ Windows: type a computer name, press Connect, and the session opens in full scre
 ## Features
 
 - Full screen by default, or a window. The remote desktop follows the size of the window.
-- Connection bar, multiple saved computers, and standard `.rdp` files.
+- Connection bar in full screen and in a window, where it slides in when the mouse touches the top.
+- Multiple saved computers, and standard `.rdp` files.
+- With several monitors, a full screen session opens on the one last used for that computer, or on one
+  you choose under Options, Display.
 - Shared clipboard for text and images, remote sound, and an optional shared home folder.
 - Alt+Tab and other system shortcuts go to the remote computer in full screen.
 - Remote Desktop Gateway, and automatic reconnecting when the server supports it.

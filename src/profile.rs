@@ -7,6 +7,19 @@ use ironrdp_propertyset::PropertySet;
 
 pub const DEFAULT_PORT: u16 = 3389;
 
+/// Where a full screen session opens. Other clients ignore this property.
+const MONITOR_KEY: &str = "srdp monitor";
+
+/// The monitor for a new full screen session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Monitor {
+    /// Where the last session with the same computer was.
+    Last,
+    /// Where the connect window is.
+    Same,
+    Named(String),
+}
+
 /// Settings of one connection. Unknown `.rdp` properties are kept when saving.
 #[derive(Clone, Debug)]
 pub struct Profile {
@@ -141,6 +154,25 @@ impl Profile {
         Some((side("desktopwidth")?, side("desktopheight")?))
     }
 
+    pub fn monitor(&self) -> Monitor {
+        match self.text(MONITOR_KEY) {
+            "" => Monitor::Last,
+            "*" => Monitor::Same,
+            name => Monitor::Named(name.to_owned()),
+        }
+    }
+
+    pub fn set_monitor(&mut self, monitor: &Monitor) {
+        self.set_text(
+            MONITOR_KEY,
+            match monitor {
+                Monitor::Last => "",
+                Monitor::Same => "*",
+                Monitor::Named(name) => name,
+            },
+        );
+    }
+
     /// The computer and port to connect to.
     pub fn address(&self) -> anyhow::Result<Address> {
         let mut address = Address::parse(self.text("full address"))?;
@@ -259,6 +291,16 @@ mod tests {
         assert!(!text.contains("hunter2"));
         let again = Profile::parse(&text);
         assert_eq!(again.text("vendor key"), "keep me");
+    }
+
+    #[test]
+    fn monitor_is_kept_in_files() {
+        let mut profile = Profile::default();
+        assert_eq!(profile.monitor(), Monitor::Last);
+        for monitor in [Monitor::Named("DP-3".into()), Monitor::Same, Monitor::Last] {
+            profile.set_monitor(&monitor);
+            assert_eq!(Profile::parse(&profile.to_text()).monitor(), monitor);
+        }
     }
 
     #[test]

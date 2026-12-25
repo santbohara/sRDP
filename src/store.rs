@@ -58,6 +58,8 @@ pub struct Recent {
     pub user: String,
     /// A password was saved, so the keyring is only opened when it has something to offer.
     pub saved: bool,
+    /// The monitor its session was last on.
+    pub monitor: String,
 }
 
 /// What is known about a server certificate.
@@ -67,6 +69,11 @@ pub enum Trust {
     Trusted,
     /// Another certificate was trusted for this computer before.
     Changed,
+}
+
+/// Keeps the columns and lines of a file apart.
+fn clean(text: &str) -> String {
+    text.replace(['\t', '\n', '\r'], " ").trim().to_owned()
 }
 
 impl Store {
@@ -98,7 +105,9 @@ impl Store {
                 let mut parts = line.split('\t');
                 let computer = parts.next().filter(|name| !name.is_empty())?.to_owned();
                 let user = parts.next().unwrap_or_default().to_owned();
-                Some(Recent { computer, user, saved: parts.next() == Some("saved") })
+                let saved = parts.next() == Some("saved");
+                let monitor = parts.next().unwrap_or_default().to_owned();
+                Some(Recent { computer, user, saved, monitor })
             })
             .take(MAX_RECENT)
             .collect()
@@ -106,13 +115,26 @@ impl Store {
 
     /// Moves a computer to the top of the recent list.
     pub fn remember(&self, computer: &str, user: &str, saved: bool) {
-        let clean = |text: &str| text.replace(['\t', '\n', '\r'], " ").trim().to_owned();
-        let entry = Recent { computer: clean(computer), user: clean(user), saved };
         let mut recent = self.recent();
+        let monitor = self.find(computer).map(|old| old.monitor).unwrap_or_default();
+        let entry = Recent { computer: clean(computer), user: clean(user), saved, monitor };
         recent.retain(|old| !old.computer.eq_ignore_ascii_case(&entry.computer));
         recent.insert(0, entry);
         recent.truncate(MAX_RECENT);
         self.write_recent(&recent);
+    }
+
+    /// Notes the monitor of a session, for computers in the recent list.
+    pub fn remember_monitor(&self, computer: &str, monitor: &str) {
+        let mut recent = self.recent();
+        let Some(entry) = recent.iter_mut().find(|r| r.computer.eq_ignore_ascii_case(computer.trim())) else {
+            return;
+        };
+        let monitor = clean(monitor);
+        if entry.monitor != monitor {
+            entry.monitor = monitor;
+            self.write_recent(&recent);
+        }
     }
 
     pub fn find(&self, computer: &str) -> Option<Recent> {
@@ -128,7 +150,10 @@ impl Store {
     fn write_recent(&self, recent: &[Recent]) {
         let text = recent
             .iter()
-            .map(|r| format!("{}\t{}\t{}\n", r.computer, r.user, if r.saved { "saved" } else { "" }))
+            .map(|r| {
+                let saved = if r.saved { "saved" } else { "" };
+                format!("{}\t{}\t{saved}\t{}\n", r.computer, r.user, r.monitor)
+            })
             .collect();
         self.report("recent", text);
     }
@@ -203,11 +228,29 @@ mod tests {
         store.remember("PC5", "bob\tx", true);
         let recent = store.recent();
         assert_eq!(recent.len(), MAX_RECENT);
-        assert_eq!(recent[0], Recent { computer: "PC5".into(), user: "bob x".into(), saved: true });
+        let newest =
+            Recent { computer: "PC5".into(), user: "bob x".into(), saved: true, monitor: String::new() };
+        assert_eq!(recent[0], newest);
         assert_eq!(recent.iter().filter(|r| r.computer.eq_ignore_ascii_case("pc5")).count(), 1);
         assert!(store.find(" pc5 ").is_some_and(|r| r.saved));
         store.forget("pc5");
         assert!(store.recent().iter().all(|r| !r.computer.eq_ignore_ascii_case("pc5")));
+    }
+
+    #[test]
+    fn monitors_belong_to_computers() {
+        let scratch = Scratch::new("monitor");
+        let store = &scratch.0;
+        let monitor = |computer| store.find(computer).map(|r| r.monitor);
+        // A list written by an older version has no monitors.
+        store.report("recent", "old\tann\tsaved\npc\tbob\t\n".into());
+        assert_eq!(monitor("old").as_deref(), Some(""));
+        store.remember_monitor("PC", "DP-3");
+        store.remember("pc", "eve", true);
+        assert_eq!(monitor("pc").as_deref(), Some("DP-3"));
+        assert!(store.find("old").is_some_and(|r| r.saved && r.monitor.is_empty()));
+        store.remember_monitor("unknown", "DP-3");
+        assert_eq!(monitor("unknown"), None);
     }
 
     #[test]

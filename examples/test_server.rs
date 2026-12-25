@@ -1,7 +1,8 @@
 //! A local RDP server with a test picture, for trying the client without a Windows computer.
 //!
 //! Run `cargo run --example test_server`, then connect to `localhost:3390` with the user name
-//! `test` and the password `test`. Input from the client is printed.
+//! `test` and the password `test`. Input from the client is printed. With `-- --still` nothing moves
+//! in the picture, which shows mistakes that the next update would paint over.
 
 use std::num::{NonZeroU16, NonZeroUsize};
 use std::sync::{Arc, Mutex};
@@ -70,7 +71,7 @@ impl RdpServerDisplayUpdates for Updates {
             () = self.desktop.resized.notified() => {
                 return Ok(Some(DisplayUpdate::Resize(*self.desktop.size.lock().unwrap())));
             }
-            _ = self.timer.tick() => {}
+            _ = self.timer.tick(), if self.step < 2 || !still() => {}
         }
         let step = self.step;
         self.step += 1;
@@ -91,6 +92,10 @@ impl RdpServerDisplayUpdates for Updates {
             }
         }))
     }
+}
+
+fn still() -> bool {
+    std::env::args().any(|arg| arg == "--still")
 }
 
 /// A picture that shows scaling and alignment mistakes: one pixel lines, a gradient, and a
@@ -211,7 +216,8 @@ mod clipboard {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let port: u16 = std::env::args().nth(1).map_or(Ok(3390), |port| port.parse())?;
+    let port = std::env::args().skip(1).find(|arg| arg != "--still");
+    let port: u16 = port.map_or(Ok(3390), |port| port.parse())?;
     let identity = rcgen::generate_simple_self_signed(vec!["srdp-test".to_owned()])?;
     let key = rustls::pki_types::PrivatePkcs8KeyDer::from(identity.signing_key.serialize_der());
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());

@@ -278,7 +278,7 @@ fn build_config(
         .with_platform(platform())
         .with_desktop_width(side(request.desktop.0) & !1)
         .with_desktop_height(side(request.desktop.1))
-        .with_desktop_scale_factor(request.scale.clamp(100, 500))
+        .with_desktop_scale_factor(request.scale)
         .with_performance_flags(performance(profile))
         .with_tcp_connect_attempt_timeout(CONNECT_TIMEOUT)
         .with_connection_timeout(Duration::from_secs(120))

@@ -7,11 +7,14 @@ use std::sync::mpsc;
 
 use slint::winit_030::WinitWindowAccessor as _;
 use slint::winit_030::winit;
-use slint::{CloseRequestResponse, ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::winit_030::winit::dpi::PhysicalSize;
+use slint::winit_030::winit::event_loop::ActiveEventLoop;
+use slint::winit_030::winit::monitor::MonitorHandle;
+use slint::{CloseRequestResponse, ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 
 use crate::engine::{self, Closed, Engine, Event, HOME_KEY, Request};
-use crate::profile::{Address, Profile};
-use crate::session::Session;
+use crate::profile::{Address, Monitor, Profile};
+use crate::session::{Session, percent};
 use crate::store::{Store, config_dir};
 use crate::{Appearance, MainWindow, Options, Page, RecentItem, Theme, repaint, secrets};
 
@@ -92,10 +95,21 @@ pub struct App {
     /// Identifies the connection attempt, so late news from a cancelled one is ignored.
     attempt: Cell<u64>,
     answer: RefCell<Option<(mpsc::Sender<bool>, String, String)>>,
+    screens: RefCell<Vec<Screen>>,
+    /// What the entries of the monitor box stand for.
+    monitors: RefCell<Vec<Monitor>>,
     /// Started for one connection: close when it ends.
     single: Cell<bool>,
     /// The user name in the window was typed there, so it stays when the computer changes.
     user_typed: Cell<bool>,
+}
+
+/// A connected monitor.
+#[derive(PartialEq)]
+struct Screen {
+    name: String,
+    size: PhysicalSize<u32>,
+    handle: MonitorHandle,
 }
 
 /// The connection in use.
@@ -105,6 +119,8 @@ struct Link {
     password: String,
     remember: bool,
     profile: Profile,
+    /// The local display scale in percent that the server was told.
+    scale: u32,
     engine: Rc<Engine>,
     session: Option<Rc<Session>>,
 }
@@ -140,6 +156,8 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
         link: RefCell::new(None),
         attempt: Cell::new(0),
         answer: RefCell::new(None),
+        screens: RefCell::default(),
+        monitors: RefCell::default(),
         single: Cell::new(launch.connect),
         user_typed: Cell::new(false),
     });
@@ -170,19 +188,36 @@ fn fill_known_user(store: &Store, profile: &mut Profile) {
     }
 }
 
-/// The screen size is known only once the window is on a screen, so wait for that. Connects
+/// The monitor is known only once the window is on a screen, so wait for that. Connects
 /// anyway when no more tries are left.
 fn connect_when_shown(password: Option<String>, tries: u32) {
     slint::Timer::single_shot(std::time::Duration::from_millis(20), move || {
         let Some(app) = APP.with_borrow(Clone::clone) else {
             return;
         };
-        if tries == 0 || app.screen().is_some() {
+        if tries == 0 || app.here().is_some() {
             app.connect(password);
         } else {
             connect_when_shown(password, tries - 1);
         }
     });
+}
+
+/// Notes the connected monitors, which can change while the connect window is open. The list of a
+/// window is no use for this: on Wayland, winit names every monitor twice and only forgets one of the
+/// two when it is unplugged.
+pub fn see_monitors(event_loop: &ActiveEventLoop) {
+    let Some(app) = APP.with_borrow(Clone::clone) else {
+        return;
+    };
+    let screens: Vec<Screen> = event_loop
+        .available_monitors()
+        .filter_map(|handle| Some(Screen { name: handle.name()?, size: handle.size(), handle }))
+        .collect();
+    if *app.screens.borrow() != screens {
+        *app.screens.borrow_mut() = screens;
+        app.list_monitors(app.picked_monitor().unwrap_or(Monitor::Last));
+    }
 }
 
 impl App {
@@ -260,19 +295,70 @@ impl App {
         }
     }
 
-    /// The size of the screen the window is on, in physical pixels.
+    /// The monitor the connect window is on, once it is on the screen.
+    fn here(&self) -> Option<MonitorHandle> {
+        self.window.window().with_winit_window(|window| window.current_monitor()).flatten()
+    }
+
+    /// The monitor for a session: the chosen one, or the one the connect window is on when that is
+    /// not connected.
+    fn monitor(&self) -> Option<MonitorHandle> {
+        let profile = self.profile.borrow();
+        let wanted = match profile.monitor() {
+            Monitor::Last => self.store.find(profile.text("full address")).map(|known| known.monitor),
+            Monitor::Same => None,
+            Monitor::Named(name) => Some(name),
+        };
+        let screens = self.screens.borrow();
+        let find = |name| screens.iter().find(|screen| screen.name == name);
+        wanted
+            .and_then(find)
+            .map(|screen| screen.handle.clone())
+            .or_else(|| self.here())
+            .or_else(|| screens.first().map(|screen| screen.handle.clone()))
+    }
+
+    /// The size of the screen for a session, in physical pixels.
     fn screen(&self) -> Option<(u32, u32)> {
-        self.window
-            .window()
-            .with_winit_window(|window| {
-                window
-                    .current_monitor()
-                    .or_else(|| window.primary_monitor())
-                    .or_else(|| window.available_monitors().next())
-                    .map(|monitor| (monitor.size().width, monitor.size().height))
-            })
-            .flatten()
+        self.monitor()
+            .map(|monitor| (monitor.size().width, monitor.size().height))
             .filter(|(width, height)| *width >= 200 && *height >= 200)
+    }
+
+    /// The display scale to begin with. Wayland rounds the scale of a monitor up, so take the exact
+    /// one of the connect window where it can be right. The session window corrects it.
+    fn scale(&self) -> u32 {
+        let here = f64::from(self.window.window().scale_factor());
+        percent(self.monitor().map_or(here, |monitor| monitor.scale_factor().min(here)))
+    }
+
+    fn picked_monitor(&self) -> Option<Monitor> {
+        self.monitors.borrow().get(self.window.get_options().monitor as usize).cloned()
+    }
+
+    /// Lists the monitors to choose from, with `chosen` selected.
+    fn list_monitors(&self, chosen: Monitor) {
+        let mut monitors = vec![Monitor::Last, Monitor::Same];
+        let mut labels: Vec<SharedString> =
+            vec!["Last used for this computer".into(), "Same as this window".into()];
+        for Screen { name, size, .. } in self.screens.borrow().iter() {
+            labels.push(slint::format!("{name}, {} by {} pixels", size.width, size.height));
+            monitors.push(Monitor::Named(name.clone()));
+        }
+        let index = monitors.iter().position(|monitor| *monitor == chosen).unwrap_or_else(|| {
+            if let Monitor::Named(name) = &chosen {
+                labels.push(slint::format!("{name}, not connected"));
+            }
+            monitors.push(chosen);
+            monitors.len() - 1
+        });
+        *self.monitors.borrow_mut() = monitors;
+        if !self.window.get_monitors().iter().eq(labels.iter().cloned()) {
+            self.window.set_monitors(ModelRc::new(VecModel::from(labels)));
+        }
+        let mut options = self.window.get_options();
+        options.monitor = index as i32;
+        self.window.set_options(options);
     }
 
     fn sizes(&self) -> &'static [(u32, u32)] {
@@ -329,8 +415,10 @@ impl App {
             },
             gateway: profile.text("gatewayhostname").into(),
             admin: profile.flag("administrative session"),
+            monitor: 0,
         });
         drop(profile);
+        self.list_monitors(self.profile.borrow().monitor());
         self.update_saved();
     }
 
@@ -348,6 +436,9 @@ impl App {
                 profile.set_int("desktopheight", i64::from(*height));
             }
             None => profile.set_int("screen mode id", 2),
+        }
+        if let Some(monitor) = self.picked_monitor() {
+            profile.set_monitor(&monitor);
         }
         profile.set_int("session bpp", if options.colors == 0 { 16 } else { 32 });
         profile.set_flag("dynamic resolution", options.fit);
@@ -519,9 +610,10 @@ impl App {
         let attempt = self.next_attempt();
         let profile = self.profile.borrow().clone();
         let computer = profile.text("full address").to_owned();
+        let scale = self.scale();
         let request = Request {
             desktop: profile.window_size().or_else(|| self.screen()).unwrap_or((1920, 1080)),
-            scale: (self.window.window().scale_factor() * 100.0).round() as u32,
+            scale,
             profile: profile.clone(),
             user: user.into(),
             password: password.into(),
@@ -544,6 +636,7 @@ impl App {
                     password: password.into(),
                     remember,
                     profile,
+                    scale,
                     engine: Rc::new(engine),
                     session: None,
                 });
@@ -610,7 +703,8 @@ impl App {
                     on_ui(|app| app.closed(Closed::Normal));
                 }
             };
-            Session::open(Rc::clone(&link.engine), &link.profile, &link.computer, on_close)
+            let (engine, monitor) = (Rc::clone(&link.engine), self.monitor());
+            Session::open(engine, &link.profile, &link.computer, monitor, link.scale, on_close)
                 .map(|session| link.session = Some(session))
         };
         if let Err(error) = opened {
@@ -664,6 +758,9 @@ impl App {
             if let Some(session) = &link.session {
                 self.profile.borrow_mut().set_flag("pinconnectionbar", session.is_pinned());
                 self.store.save_default_profile(&self.profile.borrow());
+                if let Some(monitor) = session.monitor() {
+                    self.store.remember_monitor(&link.computer, &monitor);
+                }
                 session.close();
             }
             link.engine.close();

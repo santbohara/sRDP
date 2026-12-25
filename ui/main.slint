@@ -31,6 +31,7 @@ export struct Options {
     gateway-use: int,
     gateway: string,
     admin: bool,
+    monitor: int,
 }
 
 /// The computer name box. The arrow at its end, or the Down key, opens the recent computers.
@@ -313,6 +314,7 @@ component ConnectPage inherits VerticalLayout {
     in-out property <bool> expanded;
     in property <[RecentItem]> recent;
     in property <[string]> sizes;
+    in property <[string]> monitors;
     in property <string> error;
     in property <bool> audio-available;
     in property <bool> home-available;
@@ -427,7 +429,18 @@ component ConnectPage inherits VerticalLayout {
                             Hint { text: "Full"; width: 40px; vertical-alignment: center; }
                         }
                         CheckBox { text: "Fit the remote desktop to the window when it is resized"; checked <=> root.options.fit; }
-                        CheckBox { text: "Show the connection bar in full screen"; checked <=> root.options.bar; }
+                        CheckBox { text: "Show the connection bar"; checked <=> root.options.bar; }
+                        // The first two choices are there even with a single monitor.
+                        if root.options.size == root.sizes.length - 1 && root.monitors.length > 3: HorizontalLayout {
+                            spacing: 12px;
+                            Text { text: "Monitor"; vertical-alignment: center; }
+                            ComboBox {
+                                model: root.monitors;
+                                current-index <=> root.options.monitor;
+                                accessible-label: "Monitor for full screen sessions";
+                                horizontal-stretch: 1;
+                            }
+                        }
                     }
                     Section {
                         title: "Colors";
@@ -552,6 +565,7 @@ export component MainWindow inherits Window {
     in-out property <bool> expanded;
     in property <[RecentItem]> recent;
     in property <[string]> sizes: ["Full Screen"];
+    in property <[string]> monitors;
     in property <string> error;
     in property <bool> audio-available;
     in property <bool> home-available;
@@ -628,6 +642,7 @@ export component MainWindow inherits Window {
             expanded <=> root.expanded;
             recent: root.recent;
             sizes: root.sizes;
+            monitors: root.monitors;
             error: root.error;
             audio-available: root.audio-available;
             home-available: root.home-available;

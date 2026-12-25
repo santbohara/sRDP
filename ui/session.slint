@@ -28,15 +28,16 @@ component BarButton inherits Rectangle {
     touch := TouchArea { clicked => { root.clicked(); } }
 }
 
-/// The bar at the top of a full screen session.
+/// The bar at the top of a session. It stays there in full screen if pinned, and hides in a window.
 component ConnectionBar inherits Rectangle {
     in property <string> computer;
+    in property <bool> full-screen;
     in-out property <bool> pinned;
     callback minimize;
-    callback restore;
+    callback toggle-full-screen;
     callback close;
     height: 32px;
-    width: min(max(420px, title.preferred-width + 240px), 640px);
+    preferred-width: min(max(420px, title.preferred-width + 240px), 640px);
     background: #202428f5;
     border-width: 1px;
     border-color: #ffffff24;
@@ -44,13 +45,13 @@ component ConnectionBar inherits Rectangle {
     border-bottom-right-radius: 8px;
     clip: true;
     HorizontalLayout {
-        BarButton {
+        if root.full-screen: BarButton {
             icon: root.pinned ? @image-url("icons/pinned.svg") : @image-url("icons/pin.svg");
             label: root.pinned ? "Unpin the connection bar" : "Pin the connection bar";
             clicked => { root.pinned = !root.pinned; }
         }
-        // As wide as the two extra buttons on the right, to keep the name in the middle.
-        Rectangle { width: 72px; }
+        // Makes both sides equally wide, to keep the name in the middle.
+        Rectangle { width: root.full-screen ? 72px : 108px; }
         title := Text {
             text: root.computer;
             color: white;
@@ -62,7 +63,11 @@ component ConnectionBar inherits Rectangle {
             horizontal-stretch: 1;
         }
         BarButton { icon: @image-url("icons/minimize.svg"); label: "Minimize"; clicked => { root.minimize(); } }
-        BarButton { icon: @image-url("icons/restore.svg"); label: "Leave full screen"; clicked => { root.restore(); } }
+        BarButton {
+            icon: root.full-screen ? @image-url("icons/restore.svg") : @image-url("icons/full-screen.svg");
+            label: root.full-screen ? "Leave full screen" : "Full screen";
+            clicked => { root.toggle-full-screen(); }
+        }
         BarButton { icon: @image-url("icons/close.svg"); label: "Disconnect"; hover: #c42b1c; clicked => { root.close(); } }
     }
 }
@@ -82,7 +87,7 @@ export component SessionWindow inherits Window {
     out property <length> bar-height: bar.height;
 
     callback minimize;
-    callback restore;
+    callback toggle-full-screen;
     callback disconnect;
 
     title: root.computer + " - sRDP";
@@ -131,13 +136,15 @@ export component SessionWindow inherits Window {
     }
 
     bar := ConnectionBar {
+        width: min(self.preferred-width, parent.width);
         x: (parent.width - self.width) / 2;
         y: root.bar-visible ? 0px : -self.height;
         animate y { duration: 160ms; easing: ease-out; }
         computer: root.computer;
+        full-screen: root.full-screen;
         pinned <=> root.bar-pinned;
         minimize => { root.minimize(); }
-        restore => { root.restore(); }
+        toggle-full-screen => { root.toggle-full-screen(); }
         close => { root.disconnect(); }
     }
 }

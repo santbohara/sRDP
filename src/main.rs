@@ -67,6 +67,7 @@ fn start(launch: Launch) -> Result<(), slint::PlatformError> {
         .backend_name("winit".into())
         .renderer_name("software".into())
         .with_winit_custom_application_handler(session::EventHook)
+        .with_winit_window_attributes_hook(session::choose_monitor)
         .select()?;
     slint::set_xdg_app_id("srdp")?;
     app::run(launch)
