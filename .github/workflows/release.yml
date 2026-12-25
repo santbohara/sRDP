@@ -1,0 +1,44 @@
+# Pushing a tag such as v1.2.3 builds the Linux packages and publishes them as a release.
+# Running it by hand on main only builds them, and fills the cache that the next release uses.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    # The oldest image, for packages that also run on older systems.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+
+      - run: sudo apt-get update -q && sudo apt-get install -qy libasound2-dev libfontconfig-dev
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: cargo-deb@3.8.0,cargo-generate-rpm@0.21.1
+
+      - run: packaging/linux.sh
+
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type != 'tag'
+        with:
+          name: packages
+          path: target/dist
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes target/dist/*
+        env:
+          GH_TOKEN: ${{ github.token }}

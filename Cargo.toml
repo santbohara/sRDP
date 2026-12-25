@@ -32,6 +32,23 @@ libXcursor = "*"
 libXi = "*"
 libxkbcommon-x11 = "*"
 
+[package.metadata.deb]
+maintainer = "Sant Bohara <18262029+santbohara@users.noreply.github.com>"
+copyright = "2026, sRDP contributors"
+license-file = ["LICENSE", "0"]
+section = "net"
+extended-description = "Type a computer name, press Connect, and the session opens in full screen."
+depends = "$auto, libwayland-client0, libxkbcommon0"
+recommends = "libx11-6, libxcursor1, libxi6, libxkbcommon-x11-0"
+assets = [
+    ["target/release/srdp", "usr/bin/", "755"],
+    ["packaging/srdp.desktop", "usr/share/applications/", "644"],
+    ["packaging/srdp-mime.xml", "usr/share/mime/packages/srdp.xml", "644"],
+    ["packaging/srdp.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["target/THIRD-PARTY-LICENSES", "usr/share/doc/srdp/", "644"],
+    ["README.md", "usr/share/doc/srdp/", "644"],
+]
+
 [features]
 default = ["audio"]
 # Remote sound and microphone. Needs the ALSA development package on Linux.

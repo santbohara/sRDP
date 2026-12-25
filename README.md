@@ -3,6 +3,21 @@
 Secure RDP: a simple, fast Remote Desktop client. It works like Remote Desktop Connection on
 Windows: type a computer name, press Connect, and the session opens in full screen.
 
+![The connect window in the light and the dark theme](docs/screenshot.png)
+
+## Install
+
+Packages for 64-bit Linux are on the [releases page](https://github.com/santbohara/sRDP/releases):
+
+| System | File | Install |
+| --- | --- | --- |
+| Fedora, openSUSE | `.rpm` | `sudo dnf install ./srdp-*.rpm`, or `sudo zypper install ./srdp-*.rpm` |
+| Debian, Ubuntu, Mint | `.deb` | `sudo apt install ./srdp_*.deb` |
+| Any | `.AppImage` | `chmod +x srdp-*.AppImage`, then run it |
+| Any | `.tar.gz` | `sudo tar -xzf srdp-*.tar.gz --strip-components=1 -C /usr/local` |
+
+They need glibc 2.35 or newer, as in Ubuntu 22.04, Debian 12 and Fedora 36.
+
 ## Features
 
 - Full screen by default, or a window. The remote desktop follows the size of the window.
@@ -51,13 +66,14 @@ Without sound:
 cargo build --release --no-default-features
 ```
 
-To make an RPM in `target/generate-rpm`, build the release first, then:
+To make all Linux packages in `target/dist`:
 
 ```
-cargo install cargo-generate-rpm
-packaging/third-party-licenses.py target/THIRD-PARTY-LICENSES
-cargo generate-rpm
+cargo install cargo-deb cargo-generate-rpm
+packaging/linux.sh
 ```
+
+A release is made by pushing a tag with the version in `Cargo.toml`, such as `v1.2.3`.
 
 `cargo run --example test_server` starts a local server with a test picture, for trying the client
 without a Windows computer.
